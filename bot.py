@@ -25,7 +25,7 @@ from aiogram.types import (
     Message, CallbackQuery,
     InlineKeyboardMarkup, InlineKeyboardButton,
     ReplyKeyboardMarkup, KeyboardButton, ReplyKeyboardRemove,
-    FSInputFile,
+    FSInputFile, BotCommand, BotCommandScopeChat, MenuButtonCommands,
 )
 from dotenv import load_dotenv
 
@@ -46,6 +46,25 @@ bot = Bot(token=BOT_TOKEN)
 # Polling remains available for local development.
 storage = DatabaseStorage() if os.getenv("DATABASE_URL") else MemoryStorage()
 dp = Dispatcher(storage=storage, events_isolation=SimpleEventIsolation())
+
+
+async def register_commands(bot: Bot):
+    start = BotCommand(command="start", description="Botni boshlash")
+    await bot.set_my_commands([start])
+    await bot.set_chat_menu_button(menu_button=MenuButtonCommands())
+
+    if ADMIN_ID > 0:
+        await bot.set_my_commands(
+            [
+                start,
+                BotCommand(command="royxat", description="Yozuvlar hisobotini ko‘rish"),
+                BotCommand(command="export", description="Ro‘yxatni Excel faylida olish"),
+            ],
+            scope=BotCommandScopeChat(chat_id=ADMIN_ID),
+        )
+
+
+dp.startup.register(register_commands)
 
 
 # --- "Holat mashinasi" — bot foydalanuvchi bilan qaysi bosqichda ekanini eslab turadi ---
@@ -72,6 +91,34 @@ async def cmd_start(message: Message):
         [InlineKeyboardButton(text="🗳 Ovoz berish", callback_data="start_voting")]
     ])
     await message.answer(text, reply_markup=keyboard)
+
+
+# Admin buyruqlari suhbat holatidan oldin tekshiriladi.
+@dp.message(Command("royxat"))
+async def show_list(message: Message):
+    if message.chat.type != "private" or message.from_user.id != ADMIN_ID:
+        return  # faqat admin ko'ra oladi
+
+    approved, pending, rejected = await asyncio.gather(*(
+        asyncio.to_thread(db.count_by_status, status)
+        for status in ("approved", "pending", "rejected")
+    ))
+    await message.answer(
+        f"📊 Hisobot:\n"
+        f"✅ Tasdiqlangan: {approved}\n"
+        f"⏳ Kutilmoqda: {pending}\n"
+        f"❌ Rad etilgan: {rejected}"
+    )
+
+
+@dp.message(Command("export"))
+async def export_excel(message: Message):
+    if message.from_user.id != ADMIN_ID:
+        return
+
+    from export_excel import make_excel_file
+    filepath = make_excel_file()
+    await message.answer_document(document=FSInputFile(filepath))
 
 
 # ========== 2. "Ovoz berish" tugmasi bosilganda ==========
@@ -158,34 +205,6 @@ async def reject_vote(callback: CallbackQuery):
     await asyncio.to_thread(db.set_status, vote_id, "rejected")
     await callback.message.edit_caption(caption=callback.message.caption + "\n\n❌ RAD ETILDI")
     await callback.answer("Rad etildi")
-
-
-# ========== 5. Admin uchun buyruqlar ==========
-@dp.message(Command("royxat"))
-async def show_list(message: Message):
-    if message.from_user.id != ADMIN_ID:
-        return  # faqat admin ko'ra oladi
-
-    approved, pending, rejected = await asyncio.gather(*(
-        asyncio.to_thread(db.count_by_status, status)
-        for status in ("approved", "pending", "rejected")
-    ))
-    await message.answer(
-        f"📊 Hisobot:\n"
-        f"✅ Tasdiqlangan: {approved}\n"
-        f"⏳ Kutilmoqda: {pending}\n"
-        f"❌ Rad etilgan: {rejected}"
-    )
-
-
-@dp.message(Command("export"))
-async def export_excel(message: Message):
-    if message.from_user.id != ADMIN_ID:
-        return
-
-    from export_excel import make_excel_file
-    filepath = make_excel_file()
-    await message.answer_document(document=FSInputFile(filepath))
 
 
 # ========== Botni ishga tushirish ==========
