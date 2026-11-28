@@ -1,7 +1,7 @@
 # Ovoz yig'ish boti
 
 Oddiy Telegram bot: foydalanuvchi ma'lumotlarini yig'adi, loyiha havolasini beradi,
-ovoz berganini tasdiqlovchi skrinshotni qabul qiladi va admin tasdiqlashi uchun yuboradi.
+skrinshotni avtomatik qabul qiladi va adminga yuboradi.
 
 ## Fayllar
 
@@ -31,9 +31,18 @@ ovoz berganini tasdiqlovchi skrinshotni qabul qiladi va admin tasdiqlashi uchun 
 
 ## Doimiy ishlashi uchun (server)
 
-Kompyuteringizni o'chirsangiz, bot ham to'xtaydi. Doimiy ishlashi uchun uni
-Railway.app yoki Render.com kabi bepul/arzon xizmatga joylashtirish kerak —
-buni alohida, keyingi qadamda ko'rsataman.
+Render Free uchun repozitoriydagi `render.yaml` faylidan Blueprint yarating.
+Neon'da Free PostgreSQL bazasini oching va uning ulanish manzilini
+Render'dagi `DATABASE_URL` o'zgaruvchisiga kiriting. `BOT_TOKEN`, `ADMIN_ID`
+va `PROJECT_LINK`ni Render'da sozlang. `WEBHOOK_SECRET` uchun, masalan,
+`python -c "import secrets; print(secrets.token_urlsafe(32))"` orqali qiymat yarating.
+GitHub'da avval ochiq turgan haqiqiy token yoki kalit bo'lsa, uni almashtiring.
+
+Render `python webhook.py`ni ishga tushiradi. Bot PostgreSQL jadvallarini
+yaratadi va Telegram webhook'ini Render manziliga ulaydi. Bir token bilan
+faqat bitta bot nusxasini ishga tushiring. Render Free uyqudan uyg'onganda
+birinchi javob kechikishi mumkin. Oldingi `votes.db` faylidagi yozuvlar
+Neon'ga avtomatik ko'chmaydi.
 
 ## Buyruqlar
 

@@ -20,7 +20,7 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.fsm.storage.memory import MemoryStorage, SimpleEventIsolation
 from aiogram.types import (
     Message, CallbackQuery,
     InlineKeyboardMarkup, InlineKeyboardButton,
@@ -31,6 +31,7 @@ from dotenv import load_dotenv
 
 import database as db
 import sheets
+from conversation_storage import DatabaseStorage
 
 # --- Sozlamalarni .env faylidan o'qiymiz (maxfiy ma'lumotlar kodda emas) ---
 load_dotenv()
@@ -42,7 +43,9 @@ PROJECT_NAME = os.getenv("PROJECT_NAME", "Bizning loyiha")
 logging.basicConfig(level=logging.INFO)
 
 bot = Bot(token=BOT_TOKEN)
-dp = Dispatcher(storage=MemoryStorage())
+# Polling remains available for local development.
+storage = DatabaseStorage() if os.getenv("DATABASE_URL") else MemoryStorage()
+dp = Dispatcher(storage=storage, events_isolation=SimpleEventIsolation())
 
 
 # --- "Holat mashinasi" — bot foydalanuvchi bilan qaysi bosqichda ekanini eslab turadi ---
@@ -118,12 +121,14 @@ async def get_screenshot(message: Message, state: FSMContext):
     phone = data.get("phone")
     file_id = message.photo[-1].file_id  # eng katta o'lchamdagi rasm
 
-    vote_id = db.add_pending_vote(message.from_user.id, full_name, phone, file_id)
-    db.set_status(vote_id, "approved")  # admin tasdig'isiz avtomatik qabul qilinadi
+    vote_id = await asyncio.to_thread(db.add_pending_vote, message.from_user.id, full_name, phone, file_id)
+    await asyncio.to_thread(db.set_status, vote_id, "approved")  # admin tasdig'isiz avtomatik qabul qilinadi
 
     # Google Sheets sozlangan bo'lsa, shu yerga ham yozib qo'yamiz
-    vote_row = db.get_vote(vote_id)
-    sheets.append_row(vote_id, message.from_user.id, full_name, phone, "approved", vote_row[6])
+    vote_row = await asyncio.to_thread(db.get_vote, vote_id)
+    await asyncio.to_thread(
+        sheets.append_row, vote_id, message.from_user.id, full_name, phone, "approved", vote_row[6]
+    )
 
     await message.answer("Rahmat! Ovozingiz qabul qilindi va ro'yxatga qo'shildi. ✅")
     await state.clear()
@@ -150,7 +155,7 @@ async def approve_vote(callback: CallbackQuery):
 @dp.callback_query(F.data.startswith("reject_"))
 async def reject_vote(callback: CallbackQuery):
     vote_id = int(callback.data.split("_")[1])
-    db.set_status(vote_id, "rejected")
+    await asyncio.to_thread(db.set_status, vote_id, "rejected")
     await callback.message.edit_caption(caption=callback.message.caption + "\n\n❌ RAD ETILDI")
     await callback.answer("Rad etildi")
 
@@ -161,9 +166,10 @@ async def show_list(message: Message):
     if message.from_user.id != ADMIN_ID:
         return  # faqat admin ko'ra oladi
 
-    approved = db.count_by_status("approved")
-    pending = db.count_by_status("pending")
-    rejected = db.count_by_status("rejected")
+    approved, pending, rejected = await asyncio.gather(*(
+        asyncio.to_thread(db.count_by_status, status)
+        for status in ("approved", "pending", "rejected")
+    ))
     await message.answer(
         f"📊 Hisobot:\n"
         f"✅ Tasdiqlangan: {approved}\n"
